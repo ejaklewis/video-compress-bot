@@ -21,9 +21,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await file.download_to_drive(inp)
         await msg.edit_text("Compressing...")
 
-        cmd = ["ffmpeg", "-y", "-i", inp, "-vcodec", "libx264", "-crf", "28", "-preset", "fast", "-vf", "scale=-2:720", "-acodec", "aac", out]
-        proc = await asyncio.to_thread(subprocess.run, cmd, capture_output=True)
-        if not os.path.exists(out):
+        cmd = ["ffmpeg", "-y", "-i", inp, "-vcodec", "libx264", "-crf", "23", "-preset", "fast", "-vf", "scale=-2:1080", "-acodec", "aac", out]
             await msg.edit_text("Gagal compress. Cuba video lain.")
             return
 
