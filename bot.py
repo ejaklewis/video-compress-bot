@@ -27,7 +27,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await msg.edit_text("Uploading...")
         with open(out, "rb") as f:
-            await update.message.reply_video(video=f, caption="Siap! ✅")
+            await update.message.reply_document(document=f, caption="Siap! 1080p ✅")
         await msg.delete()
     except Exception as e:
         await msg.edit_text(f"Error: {e}")
