@@ -1,61 +1,69 @@
 import os
 import subprocess
-import tempfile
+import logging
 from telegram import Update
-from telegram.ext import ApplicationBuilder, MessageHandler, filters, ContextTypes
+from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filters
 
+logging.basicConfig(level=logging.INFO)
 TOKEN = os.environ.get("BOT_TOKEN")
 
+def compress_video(input_path, output_path):
+    cmd = [
+        "ffmpeg", "-y", "-i", input_path,
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,fps=30",
+        "-c:v", "libx264",
+        "-preset", "medium",
+        "-b:v", "4M",
+        "-maxrate", "5M",
+        "-bufsize", "10M",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        output_path
+    ]
+    subprocess.run(cmd, check=True)
+    return output_path
+
 async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = await update.message.reply_text("Downloading...")
+    msg = update.message
+    await msg.reply_text("Tengah compress... 1080x1920, 4-5 Mbps, tunggu sikit ⏳")
+
+    # Ambil file - Document (File) diutamakan, sebab tak kena compress Telegram
+    file_obj = None
+    file_name = "input.mp4"
+    if msg.document:
+        file_obj = await msg.document.get_file()
+        file_name = msg.document.file_name or "input.mp4"
+    elif msg.video:
+        file_obj = await msg.video.get_file()
+
+    if not file_obj:
+        await msg.reply_text("Hantar sebagai Video atau File ya")
+        return
+
+    input_path = f"/tmp/{msg.message_id}_{file_name}"
+    output_path = f"/tmp/{msg.message_id}_compressed.mp4"
+
+    await file_obj.download_to_drive(input_path)
+
     try:
-        # Ambil file - video atau document
-        if update.message.video:
-            file = await update.message.video.get_file()
-        elif update.message.document:
-            file = await update.message.document.get_file()
-        else:
-            await msg.edit_text("Hantar video je.")
-            return
-
-        with tempfile.TemporaryDirectory() as tmp:
-            inp = os.path.join(tmp, "in.mp4")
-            out = os.path.join(tmp, "out.mp4")
-
-            await file.download_to_drive(inp)
-            await msg.edit_text("Compressing ke 1080p...")
-
-            cmd = [
-                "ffmpeg", "-y", "-i", inp,
-                "-vcodec", "libx264",
-                "-crf", "23",
-                "-preset", "fast",
-                "-vf", "scale=-2:1080",
-                "-acodec", "aac",
-                out
-            ]
-            result = subprocess.run(cmd, capture_output=True)
-
-            if result.returncode != 0:
-                await msg.edit_text("Gagal compress. Cuba video lain.")
-                return
-
-            await msg.edit_text("Uploading...")
-            with open(out, "rb") as f:
-                await update.message.reply_document(document=f, caption="Siap! 1080p ✅")
-            await msg.delete()
-
+        compress_video(input_path, output_path)
+        size_mb = os.path.getsize(output_path) / (1024 * 1024)
+        await msg.reply_document(
+            document=open(output_path, "rb"),
+            filename="compressed_1080p.mp4",
+            caption=f"Siap! 1080x1920 | 4Mbps | {size_mb:.1f} MB ✅\nDownload file ni, jangan forward, terus upload Status."
+        )
     except Exception as e:
-        print("ERROR:", e)
-        try:
-            await msg.edit_text("Gagal. Cuba video pendek sikit / hantar sebagai Video, bukan File.")
-        except:
-            pass
+        await msg.reply_text(f"Error: {e}")
+    finally:
+        for p in [input_path, output_path]:
+            if os.path.exists(p):
+                os.remove(p)
 
 def main():
-    app = ApplicationBuilder().token(TOKEN).read_timeout(300).write_timeout(300).connect_timeout(60).pool_timeout(300).build()
+    app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, handle_video))
-    print("Bot jalan...")
     app.run_polling()
 
 if __name__ == "__main__":
